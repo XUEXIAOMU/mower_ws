@@ -1,0 +1,45 @@
+# ROS 2 编译产物（必加！）
+build/
+install/
+log/
+
+# Python缓存
+__pycache__/
+*.pyc
+*.pyo
+
+# IDE配置（只保留必要的VS Code配置，忽略缓存）
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# 虚拟环境/环境变量
+venv/
+.env
+
+# 编译中间文件
+*.o
+*.so
+*.a
+
+# 忽略根目录的调试产物
+*.log
+*.gv
+*.pdf
+*.urdf
+
+# 忽略那个删不掉的残留嵌套目录（完全不影响仓库）
+mower_ws/
+
+# Windows下载标记文件（全是Zone.Identifier这种垃圾）
+*.Zone.Identifier
+
+# 本地测试/Gazebo临时配置（不需要进仓库）
+src/lawn_robot_project/worlds/test.sdf
+src/lawn_robot_project/worlds/gui.config
