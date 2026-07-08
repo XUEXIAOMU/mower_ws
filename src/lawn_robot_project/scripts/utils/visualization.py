@@ -1,15 +1,5 @@
 """
-可视化工具模块
-功能：生成并保存割草路径可视化图片，包含地图、规划路径、实际路径和起点/终点标记
-
-节点状态：非ROS节点，纯工具类模块
-启动方式：由slam_coverage_control.py导入使用，不在launch文件中单独启动
-
-类：MowingVisualization
-方法列表：
-- __init__(map_dir): 初始化可视化工具，指定图片保存目录
-- save_mowing_image(map_data, map_resolution, map_width, map_height, map_origin, path_points, traveled_path, origin_position):
-  生成割草路径图并保存为PNG文件
+Visualization helper for saving mowing path debug images.
 """
 import os
 import numpy as np
@@ -59,44 +49,74 @@ class MowingVisualization:
         )
 
     def save_mowing_image(self, map_data, map_resolution, map_width, map_height, map_origin,
-                          path_points=None, traveled_path=None, origin_position=None):
+                          path_points=None, traveled_path=None, origin_position=None,
+                          boundary_points=None, coverage_boundary_points=None):
         try:
             fig, ax = plt.subplots(figsize=(10, 10))
 
             if map_data is not None:
                 map_array = np.array(map_data).reshape((map_height, map_width))
                 map_array = np.flipud(map_array)
-                cmap = plt.cm.gray
-                ax.imshow(map_array, cmap=cmap, extent=[
+                ax.imshow(map_array, cmap=plt.cm.gray, extent=[
                     map_origin[0],
                     map_origin[0] + map_width * map_resolution,
                     map_origin[1],
                     map_origin[1] + map_height * map_resolution
                 ])
 
+            if boundary_points:
+                boundary_x = [p[0] for p in boundary_points]
+                boundary_y = [p[1] for p in boundary_points]
+                ax.plot(boundary_x, boundary_y, 'k-', linewidth=2, label='fence boundary')
+
+            if coverage_boundary_points:
+                coverage_x = [p[0] for p in coverage_boundary_points]
+                coverage_y = [p[1] for p in coverage_boundary_points]
+                ax.plot(coverage_x, coverage_y, color='0.45', linestyle='--',
+                        linewidth=1.5, label='lawn boundary')
+
             if path_points:
                 path_x = [p[0] for p in path_points]
                 path_y = [p[1] for p in path_points]
-                ax.plot(path_x, path_y, 'b--', linewidth=1, label='规划路径')
-                
-                ax.plot(path_x, path_y, 'yo', markersize=6, label='路径点')
+                ax.plot(path_x, path_y, 'b--', linewidth=1, label='planned path')
+                ax.plot(path_x, path_y, 'yo', markersize=6, label='waypoints')
+                ax.plot(path_points[0][0], path_points[0][1], 'go', markersize=10, label='path start')
+                ax.plot(path_points[-1][0], path_points[-1][1], 'mo', markersize=10, label='path end')
 
             if traveled_path:
                 traveled_x = [p[0] for p in traveled_path]
                 traveled_y = [p[1] for p in traveled_path]
-                ax.plot(traveled_x, traveled_y, 'r-', linewidth=2, label='实际路径')
+                ax.plot(traveled_x, traveled_y, 'r-', linewidth=2, label='actual path')
 
             if origin_position is not None:
-                ax.plot(origin_position[0], origin_position[1], 'go', markersize=10, label='起点')
-
-            if path_points:
-                ax.plot(path_points[-1][0], path_points[-1][1], 'mo', markersize=10, label='终点')
+                ax.plot(origin_position[0], origin_position[1], 'co', markersize=8, label='robot origin')
 
             ax.set_xlabel('X (m)')
             ax.set_ylabel('Y (m)')
-            ax.set_title('割草路径图')
+            ax.set_title('Mowing path')
             ax.legend()
             ax.grid(True, alpha=0.3)
+            ax.set_aspect('equal', adjustable='box')
+
+            if map_data is None and boundary_points:
+                all_x = [p[0] for p in boundary_points]
+                all_y = [p[1] for p in boundary_points]
+                if coverage_boundary_points:
+                    all_x.extend(p[0] for p in coverage_boundary_points)
+                    all_y.extend(p[1] for p in coverage_boundary_points)
+                if path_points:
+                    all_x.extend(p[0] for p in path_points)
+                    all_y.extend(p[1] for p in path_points)
+                if traveled_path:
+                    all_x.extend(p[0] for p in traveled_path)
+                    all_y.extend(p[1] for p in traveled_path)
+                if origin_position is not None:
+                    all_x.append(origin_position[0])
+                    all_y.append(origin_position[1])
+
+                pad = 0.6
+                ax.set_xlim(min(all_x) - pad, max(all_x) + pad)
+                ax.set_ylim(min(all_y) - pad, max(all_y) + pad)
 
             image_path = os.path.join(self.map_dir, 'garden_mowing_path.png')
             plt.savefig(image_path, dpi=150, bbox_inches='tight')
@@ -104,5 +124,5 @@ class MowingVisualization:
 
             return image_path
 
-        except Exception as e:
+        except Exception:
             return None

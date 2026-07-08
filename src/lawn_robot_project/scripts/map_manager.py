@@ -20,7 +20,7 @@
 参数列表：
 - use_sim_time: 是否使用仿真时间（默认True）
 - map_file: 地图文件名前缀（默认garden_map）
-- auto_save_interval: 自动保存间隔（默认60.0秒）
+- auto_save_interval: 自动保存间隔（默认3.0秒）
 - save_on_shutdown: 关机前是否保存地图（默认True）
 
 方法列表：
@@ -35,13 +35,13 @@
 """
 import rclpy
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from nav_msgs.msg import OccupancyGrid
 from std_srvs.srv import Trigger
 from geometry_msgs.msg import PoseWithCovarianceStamped, Quaternion
 import os
 import yaml
 import math
-import time
 from ament_index_python.packages import get_package_share_directory
 
 
@@ -53,8 +53,8 @@ class MapManager(Node):
         if not self.has_parameter('use_sim_time'):
             self.declare_parameter('use_sim_time', True)
         self.declare_parameter('map_file', 'garden_map')
-        self.declare_parameter('auto_save_interval', 0.0)
-        self.declare_parameter('save_on_shutdown', False)
+        self.declare_parameter('auto_save_interval', 3.0)   #自动保存间隔：3
+        self.declare_parameter('save_on_shutdown', True)
 
         self.map_file_name = self.get_parameter('map_file').value
         self.auto_save_interval = self.get_parameter('auto_save_interval').value
@@ -72,11 +72,15 @@ class MapManager(Node):
         self.current_map = None
         self.map_resolution = 0.05
 
+        map_qos = QoSProfile(depth=1)
+        map_qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
+        map_qos.reliability = ReliabilityPolicy.RELIABLE
+
         self.map_subscriber = self.create_subscription(
             OccupancyGrid,
             '/map',
             self.map_callback,
-            10
+            map_qos
         )
 
         self.save_service = self.create_service(
@@ -106,7 +110,7 @@ class MapManager(Node):
         self.map_publisher = self.create_publisher(
             OccupancyGrid,
             '/map_manager/map',
-            10
+            map_qos
         )
 
         self.initial_pose_publisher = self.create_publisher(
@@ -115,9 +119,9 @@ class MapManager(Node):
             10
         )
 
-        self.save_timer = self.create_timer(10.0, self.check_map_and_save)
+        self.save_timer = self.create_timer(1.0, self.check_map_and_save)
 
-        self.last_save_time = time.time()
+        self.last_save_time = self._now_seconds()
         self.map_received = False
         self.map_count = 0
         self.map_locked = False
@@ -154,6 +158,9 @@ class MapManager(Node):
 
         return os.path.join(package_share_dir, 'maps')
 
+    def _now_seconds(self):
+        return self.get_clock().now().nanoseconds / 1e9
+
     def map_callback(self, msg):
         if self.map_locked:
             return
@@ -171,8 +178,13 @@ class MapManager(Node):
         if self.map_locked:
             return
         if self.current_map is not None and self.map_received:
-            current_time = time.time()
-            if current_time - self.last_save_time >= self.auto_save_interval:
+            current_time = self._now_seconds()
+            elapsed = current_time - self.last_save_time
+            if elapsed < 0.0:
+                self.get_logger().warn('检测到时间回跳，重置自动保存计时')
+                self.last_save_time = current_time
+                return
+            if elapsed >= self.auto_save_interval:
                 self.get_logger().info(f'自动保存地图触发 (达到保存间隔)')
                 self.save_map()
 
@@ -281,7 +293,7 @@ class MapManager(Node):
 
             self.get_logger().info(f'PGM 文件已保存: {self.pgm_path}')
             self.get_logger().info(f'地图保存成功: {width}x{height}, {resolution}米/像素')
-            self.last_save_time = time.time()
+            self.last_save_time = self._now_seconds()
             return True
 
         except Exception as e:

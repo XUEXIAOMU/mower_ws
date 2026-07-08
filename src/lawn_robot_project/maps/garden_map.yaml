@@ -1,0 +1,9 @@
+free_thresh: 0.196
+image: garden_map.pgm
+negate: 0
+occupied_thresh: 0.65
+origin:
+- -2.5150746224275617
+- -5.979808409465356
+- 0.0
+resolution: 0.05000000074505806

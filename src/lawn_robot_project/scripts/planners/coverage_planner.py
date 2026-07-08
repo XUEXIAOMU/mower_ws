@@ -38,6 +38,7 @@ class CoveragePlanner:
         self.map_height = 0
         self.map_origin = (0.0, 0.0)
         self.path_points = []
+        self.allowed_free_cells = None
 
     def set_map(self, map_msg):
         self.map_data = map_msg.data
@@ -48,10 +49,13 @@ class CoveragePlanner:
             map_msg.info.origin.position.x,
             map_msg.info.origin.position.y
         )
+        self.allowed_free_cells = None
 
     def plan_path(self, current_position=None):
         if self.map_data is None:
             return []
+
+        self.allowed_free_cells = self._connected_free_cells(current_position)
 
         min_x = self.map_origin[0]
         max_x = self.map_origin[0] + self.map_width * self.map_resolution
@@ -70,59 +74,69 @@ class CoveragePlanner:
         if not rows:
             return []
 
-        candidate_paths = []
-        for candidate_rows in (rows, list(reversed(rows))):
-            for flip_direction in (False, True):
-                path = self._build_boustrophedon_path(candidate_rows, flip_direction)
-                if path:
-                    candidate_paths.append(path)
+        path = self._build_boustrophedon_path(rows)
 
-        if not candidate_paths:
+        if not path:
             return []
 
         if current_position is not None:
-            clear_candidates = [
-                candidate for candidate in candidate_paths
-                if self._line_is_valid(current_position.x, current_position.y, candidate[0][0], candidate[0][1])
-            ]
-            if clear_candidates:
-                candidate_paths = clear_candidates
-
-            path = min(
-                candidate_paths,
-                key=lambda candidate: self._distance_to_position(candidate[0], current_position)
-            )
-        else:
-            path = candidate_paths[0]
+            path = self._orient_path_from_nearest_endpoint(path, current_position)
 
         self.path_points = path
         return path
 
-    def _build_boustrophedon_path(self, rows, flip_direction=False):
+    def _connected_free_cells(self, current_position):
+        if current_position is None:
+            return None
+
+        start_x = int((current_position.x - self.map_origin[0]) / self.map_resolution)
+        start_y = int((current_position.y - self.map_origin[1]) / self.map_resolution)
+        if not self._grid_cell_is_free(start_x, start_y):
+            return None
+
+        start = (start_x, start_y)
+        visited = {start}
+        queue = [start]
+        head = 0
+        neighbors = ((1, 0), (-1, 0), (0, 1), (0, -1))
+
+        while head < len(queue):
+            cell_x, cell_y = queue[head]
+            head += 1
+            for dx, dy in neighbors:
+                next_x = cell_x + dx
+                next_y = cell_y + dy
+                next_cell = (next_x, next_y)
+                if next_cell in visited:
+                    continue
+                if not self._grid_cell_is_free(next_x, next_y):
+                    continue
+                visited.add(next_cell)
+                queue.append(next_cell)
+
+        return visited
+
+    def _grid_cell_is_free(self, grid_x, grid_y):
+        if grid_x < 0 or grid_x >= self.map_width or grid_y < 0 or grid_y >= self.map_height:
+            return False
+        index = grid_y * self.map_width + grid_x
+        return index < len(self.map_data) and self.map_data[index] == 0
+
+    def _build_boustrophedon_path(self, rows):
         path = []
 
         for row_idx, (row_y, segments) in enumerate(rows):
             if len(segments) == 0:
                 continue
 
-            if flip_direction:
-                if row_idx % 2 == 0:
-                    for seg_start, seg_end in reversed(segments):
-                        path.append((seg_end, row_y))
-                        path.append((seg_start, row_y))
-                else:
-                    for seg_start, seg_end in segments:
-                        path.append((seg_start, row_y))
-                        path.append((seg_end, row_y))
+            if row_idx % 2 == 0:
+                for seg_start, seg_end in segments:
+                    path.append((seg_start, row_y))
+                    path.append((seg_end, row_y))
             else:
-                if row_idx % 2 == 0:
-                    for seg_start, seg_end in segments:
-                        path.append((seg_start, row_y))
-                        path.append((seg_end, row_y))
-                else:
-                    for seg_start, seg_end in reversed(segments):
-                        path.append((seg_end, row_y))
-                        path.append((seg_start, row_y))
+                for seg_start, seg_end in reversed(segments):
+                    path.append((seg_end, row_y))
+                    path.append((seg_start, row_y))
 
             if row_idx < len(rows) - 1:
                 next_row_y, next_segments = rows[row_idx + 1]
@@ -130,24 +144,23 @@ class CoveragePlanner:
                 if len(next_segments) == 0:
                     continue
 
-                if flip_direction:
-                    if row_idx % 2 == 0:
-                        if segments:
-                            current_end_x = segments[0][0]
-                            path.append((current_end_x, next_row_y))
-                    else:
-                        if segments:
-                            current_end_x = segments[-1][1]
-                            path.append((current_end_x, next_row_y))
+                if row_idx % 2 == 0:
+                    current_end_x = segments[-1][1]
                 else:
-                    if row_idx % 2 == 0:
-                        if segments:
-                            current_end_x = segments[-1][1]
-                            path.append((current_end_x, next_row_y))
-                    else:
-                        if segments:
-                            current_end_x = segments[0][0]
-                            path.append((current_end_x, next_row_y))
+                    current_end_x = segments[0][0]
+                path.append((current_end_x, next_row_y))
+
+        return path
+
+    def _orient_path_from_nearest_endpoint(self, path, current_position):
+        if len(path) < 2:
+            return path
+
+        start_distance = self._distance_to_position(path[0], current_position)
+        end_distance = self._distance_to_position(path[-1], current_position)
+
+        if end_distance < start_distance:
+            return list(reversed(path))
 
         return path
 
@@ -208,6 +221,9 @@ class CoveragePlanner:
         grid_y = int((y - self.map_origin[1]) / self.map_resolution)
 
         if grid_x < 0 or grid_x >= self.map_width or grid_y < 0 or grid_y >= self.map_height:
+            return False
+
+        if self.allowed_free_cells is not None and (grid_x, grid_y) not in self.allowed_free_cells:
             return False
 
         center_idx = grid_y * self.map_width + grid_x

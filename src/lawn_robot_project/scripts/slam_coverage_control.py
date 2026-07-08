@@ -125,6 +125,10 @@ class SlamCoverageController(Node):
         self.get_logger().info("割草机器人控制器初始化完成")
 
     def _create_subscriptions(self):
+        map_qos = QoSProfile(depth=1)
+        map_qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
+        map_qos.reliability = ReliabilityPolicy.RELIABLE
+
         self.scan_subscriber = self.create_subscription(
             LaserScan, 'scan', self.scan_callback, 10
         )
@@ -132,7 +136,7 @@ class SlamCoverageController(Node):
             Odometry, '/odom', self.odom_callback, 10
         )
         self.map_subscriber = self.create_subscription(
-            OccupancyGrid, '/map', self.map_callback, 10
+            OccupancyGrid, '/map', self.map_callback, map_qos
         )
 
     def _create_publishers(self):
@@ -491,9 +495,11 @@ class SlamCoverageController(Node):
                         self.origin_position = self.origin_position_odom
             
             twist = self.mowing_controller.control(
-                map_position, map_yaw,
-                self.obstacle_detector.obstacle_front,
-                self.origin_position
+                current_position=map_position,
+                current_yaw=map_yaw,
+                obstacle_front=self.obstacle_detector.obstacle_front,
+                front_dist=self.obstacle_detector.front_dist,
+                origin_position=self.origin_position
             )
             self.state = self.mowing_controller.get_state()
 
@@ -564,4 +570,3 @@ def main(args=None):
 
 if __name__ == '__main__':
     main()
-
