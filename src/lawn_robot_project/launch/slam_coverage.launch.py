@@ -87,7 +87,7 @@ def get_map_dir(package_name):
         package_name,
         'maps'
     )
-    if os.path.isdir(os.path.dirname(source_map_dir)):
+    if os.path.isdir(source_map_dir):
         return source_map_dir
 
     return os.path.join(package_share_dir, 'maps')
@@ -115,7 +115,16 @@ def generate_launch_description():
         "gui.config"
     )
 
-    saved_map_path = os.path.join(get_map_dir(package_name), "garden_map.pgm")
+    default_map_dir = get_map_dir(package_name)
+    map_dir = LaunchConfiguration('map_dir')
+
+    declare_map_dir = DeclareLaunchArgument(
+        'map_dir',
+        default_value=default_map_dir,
+        description='地图文件目录'
+    )
+
+    saved_map_path = os.path.join(default_map_dir, "garden_map.pgm")
     has_saved_map = os.path.exists(saved_map_path)
 
     robot_description = xacro.process_file(model_file_path).toxml()
@@ -213,20 +222,18 @@ def generate_launch_description():
         ]
     )
 
-    slam_toolbox_configure_event = RegisterEventHandler(
-        event_handler=OnProcessStart(
-            target_action=slam_toolbox_node,
-            on_start=[
-                ExecuteProcess(
-                    cmd=['ros2', 'lifecycle', 'set', '/slam_toolbox', 'configure'],
-                    output='screen'
-                )
-            ]
-        )
+    slam_toolbox_configure_event = TimerAction(
+        period=5.0,
+        actions=[
+            ExecuteProcess(
+                cmd=['ros2', 'lifecycle', 'set', '/slam_toolbox', 'configure'],
+                output='screen'
+            )
+        ]
     )
 
     slam_toolbox_activate_event = TimerAction(
-        period=8.0,
+        period=10.0,
         actions=[
             ExecuteProcess(
                 cmd=['ros2', 'lifecycle', 'set', '/slam_toolbox', 'activate'],
@@ -242,6 +249,7 @@ def generate_launch_description():
         output='screen',
         parameters=[
             {'exploration_time': LaunchConfiguration('exploration_time')},
+            {'map_dir': map_dir},
             {'use_sim_time': use_sim_time}
         ]
     )
@@ -270,8 +278,10 @@ def generate_launch_description():
         parameters=[{
             'use_sim_time': use_sim_time,
             'map_file': 'garden_map',
-            'auto_save_interval': 0.0,
-            'save_on_shutdown': False
+            'map_dir': map_dir,
+            'auto_save_interval': 3.0,
+            'save_on_shutdown': True,
+            'lock_existing_map': False
         }]
     )
 
@@ -295,6 +305,7 @@ def generate_launch_description():
 
     ld = LaunchDescription()
 
+    ld.add_action(declare_map_dir)
     ld.add_action(declare_exploration_time)
     ld.add_action(declare_use_sim_time)
     ld.add_action(SetParameter(name='use_sim_time', value=use_sim_time))
@@ -304,10 +315,9 @@ def generate_launch_description():
     ld.add_action(gazebo_ros_bridge_node)
     ld.add_action(rviz_node)
     ld.add_action(ekf_node)
-    if not has_saved_map:
-        ld.add_action(slam_toolbox_node)
-        ld.add_action(slam_toolbox_configure_event)
-        ld.add_action(slam_toolbox_activate_event)
+    ld.add_action(slam_toolbox_node)
+    ld.add_action(slam_toolbox_configure_event)
+    ld.add_action(slam_toolbox_activate_event)
     ld.add_action(slam_coverage_control_node)
     ld.add_action(obstacle_detection_node)
     ld.add_action(path_tracking_node)
